@@ -222,7 +222,7 @@ def _menu_path(w, path: list[str], deadline: float | None = None):
                             "VOCALOID6 がホーム画面です。先にプロジェクトを開くか作成してください")
     top = next((m for m in w.descendants(control_type="MenuItem") if m.window_text() == path[0]), None)
     if top is None:
-        raise VocaloidError(f"Menu {path[0]!r} not found (run self_check)", f"メニュー {path[0]!r} が見つかりません（self_check を実行してください）")
+        raise VocaloidError(f"Menu {path[0]!r} not found (run vocaloid_status with check=true)", f"メニュー {path[0]!r} が見つかりません（vocaloid_status を check=true で実行してください）")
     cur = top
     for name in path[1:]:
         item = None
@@ -238,8 +238,8 @@ def _menu_path(w, path: list[str], deadline: float | None = None):
             try:
                 top.collapse()
             finally:
-                raise VocaloidError(f"Menu item {' > '.join(path)} not found (run self_check)",
-                                    f"メニュー項目 {' > '.join(path)} が見つかりません（self_check を実行してください）")
+                raise VocaloidError(f"Menu item {' > '.join(path)} not found (run vocaloid_status with check=true)",
+                                    f"メニュー項目 {' > '.join(path)} が見つかりません（vocaloid_status を check=true で実行してください）")
         if name == path[-1]:
             if not item.is_enabled():
                 top.collapse()
@@ -363,8 +363,8 @@ def _file_dialog(w, path: str, timeout: float = 15) -> None:
                and b.element_info.automation_id == SELECTORS["file_dialog_ok_id"]), None)
     if ok is None:
         _press(d, "Cancel")
-        raise VocaloidError("The file dialog's Open/Save button was not found (run self_check)",
-                            "ファイルダイアログの開く/保存ボタンが見つかりません（self_check を実行してください）")
+        raise VocaloidError("The file dialog's Open/Save button was not found (run vocaloid_status with check=true)",
+                            "ファイルダイアログの開く/保存ボタンが見つかりません（vocaloid_status を check=true で実行してください）")
     _invoke(ok)
     # "replace existing file?" confirmation
     confirm = _wait(lambda: next((x for x in dialogs(w) if x.element_info.class_name == SELECTORS["file_dialog_class"]
@@ -467,10 +467,10 @@ def exited_error() -> VocaloidError:
     return VocaloidError(
         "VOCALOID6 is not running (it may have exited). If it was opening a project, that file may be the cause: "
         "check it with get_project(path=...), which works with VOCALOID6 closed. Start VOCALOID6 with "
-        "launch_vocaloid (without project_path to rule the file out)",
+        "open_project (without path to rule the file out)",
         "VOCALOID6 が起動していません（終了した可能性があります）。プロジェクトを開く途中だった場合はそのファイルが"
         "原因かもしれません。VOCALOID6 を閉じたままでも使える get_project(path=...) で確認してください。"
-        "起動は launch_vocaloid で（ファイルを除外するには project_path なしで）")
+        "起動は open_project で（ファイルを除外するには path なしで）")
 
 
 def still_loading_error() -> VocaloidError:
@@ -552,7 +552,7 @@ def open_project(path: str, force: bool = False) -> dict:
     if on_home_screen(w):
         btn = next((t.parent() for t in w.descendants(control_type="Text") if t.window_text() == SELECTORS["home_open_text"]), None)
         if btn is None:
-            raise VocaloidError("Home screen OPEN button not found (run self_check)", "ホーム画面の OPEN ボタンが見つかりません")
+            raise VocaloidError("Home screen OPEN button not found (run vocaloid_status with check=true)", "ホーム画面の OPEN ボタンが見つかりません")
         _invoke(btn)
     else:
         _menu_path(w, ["File", "Open..."])
@@ -626,7 +626,7 @@ def play() -> dict:
     b = next((e for e in w.descendants(control_type="RadioButton")
               if e.element_info.automation_id == SELECTORS["play_button"]["auto_id"]), None)
     if b is None:
-        raise VocaloidError("Play button not found (run self_check)", "再生ボタンが見つかりません（self_check を実行してください）")
+        raise VocaloidError("Play button not found (run vocaloid_status with check=true)", "再生ボタンが見つかりません（vocaloid_status を check=true で実行してください）")
     b.select()
     return {"playing": True}
 
@@ -636,7 +636,7 @@ def stop() -> dict:
     b = next((e for e in w.descendants(control_type="Button")
               if e.element_info.automation_id == SELECTORS["stop_button"]["auto_id"]), None)
     if b is None:
-        raise VocaloidError("Stop button not found (run self_check)", "停止ボタンが見つかりません（self_check を実行してください）")
+        raise VocaloidError("Stop button not found (run vocaloid_status with check=true)", "停止ボタンが見つかりません（vocaloid_status を check=true で実行してください）")
     _invoke(b)
     return {"playing": False}
 
@@ -683,8 +683,8 @@ def export_wav(path: str, bypass_effects: bool = False, timeout: float = 600, bi
     if bit_depth is not None:
         combo = _by_id(d, sel["bit_depth"])
         if combo is None:
-            raise VocaloidError("Bit depth box not found in Audio Mixdown (run self_check)",
-                                "オーディオミックスダウンにビット深度の欄が見つかりません（self_check を実行してください）")
+            raise VocaloidError("Bit depth box not found in Audio Mixdown (run vocaloid_status with check=true)",
+                                "オーディオミックスダウンにビット深度の欄が見つかりません（vocaloid_status を check=true で実行してください）")
         depth = _pick_combo(combo, str(int(bit_depth)))
     _invoke(_by_id(d, sel["ok"]))
     t0 = time.time()

@@ -29,12 +29,12 @@ Never pass `force=true` unless the user agreed to lose unsaved work.
    sing one language only (their `languages` is guessed from the name: check it). Say which you picked and why.
 5. **Build in stages, check after each:**
    a. `new_project(path, bpm, numer, denom)` (only if the user agrees) → `add_track(voice, language)` →
-      `add_melody(track, 0, "A4:1 A4:1 B4:2 r:1 ...", lyrics=...)` → `fit_part`.
+      `add_melody(track, 0, "A4:1 A4:1 B4:2 r:1 ...", lyrics=...)` → `edit_part(track, 0, fit=true)`.
    b. Open it (`open_project`), then `list_notes`: every note must have a phoneme, none `u:` unless the lyric is
       "oo". Fix lyrics before any expression work.
    c. Expression (section 4), then listen (`export_wav`) and report.
 6. **Prefer file edits for big builds.** Building with `path=` is fast (no reload per call); open the file in
-   VOCALOID6 at the end, or call `reload_project` if it is already open there. Use live edits (no `path`) for small
+   VOCALOID6 at the end, or call `open_project(reload=true)` if it is already open there. Use live edits (no `path`) for small
    changes to what the user has open.
 
 ## 2. Lyrics rules / 歌詞
@@ -95,11 +95,11 @@ change is meant to fix something.
 
 - `export_wav(output)` renders the main mix (seconds to minutes). `export_wav(output, tracks=[0, 1])` renders only
   those tracks (a stem; the others are muted for the export and mute/solo are restored). `bit_depth=24` for a
-  file going to a DAW (VOCALOID6 remembers the choice). `export_midi` for a DAW.
+  file going to a DAW (VOCALOID6 remembers the choice). `export_project(output="....mid")` for a DAW.
 - Mix check over a finished backing track: a synth lead easily sits several dB above where the original singer sat;
   compare vocal-vs-backing level per section with the original (separate it with a source-separation tool such as
   Demucs) and turn the vocal tracks down before reaching for more tuning. Check the true peak stays below 0 dBFS.
-  `export_vsqx(version=4)` for the VOCALOID4 editor (classic tracks only; AI tracks are skipped).
+  `export_project(output="....vsqx", version=4)` for the VOCALOID4 editor (classic tracks only; AI tracks are skipped).
 - Live tools close a leftover Open/Save dialog (and its "File not found" box) by themselves; other dialogs stop them.
 - Report: source of the melody, singer and language, lyric table, what expression you added, the files written,
   and anything not checked by ear.
@@ -140,8 +140,8 @@ Setup once (a separate Python, not part of the MCP server):
 
 - A live edit failed halfway: `get_project`, then `undo` (this server keeps file snapshots of every live edit).
 - "Cannot tell where ... is saved": call `open_project(path)` once so the server learns the path.
-- Live tools say a menu or button is missing: run `self_check` (a VOCALOID6 update may have renamed it) and fall
-  back to file edits with `path=` plus `reload_project`.
+- Live tools say a menu or button is missing: run `vocaloid_status(check=true)` (a VOCALOID6 update may have renamed it) and fall
+  back to file edits with `path=` plus `open_project(reload=true)`.
 - "voice banks replaced" in a result: VOCALOID6 swapped a singer it does not have; check `get_project` voices.
 
 ## 7. TuneLab (optional) / TuneLab（任意）
@@ -151,7 +151,7 @@ Skip this section unless the user wants TuneLab. Everything above works without 
 **Availability.** TuneLab sings VOCALOID voices only with a VOCALOID6 voice extension for TuneLab, installed
 separately. There is no public source for one: the user may need to source or make their own. Do not suggest where
 to get one, and do not ask the user where to get one. Check with `vocaloid_status` (`tunelab.installed`) and
-`self_check` (`tunelab.vocaloid6_engine`, `tunelab.voices`). If either is missing, stay on the VOCALOID6 workflow.
+`vocaloid_status(check=true)` (`check.tunelab.vocaloid6_engine`, `check.tunelab.voices`). If either is missing, stay on the VOCALOID6 workflow.
 / TuneLab で VOCALOID の声を使うには別途 TuneLab 用の VOCALOID6 音声拡張が必要です（公開されている入手先はなく、
 ユーザーが用意する必要があるかもしれません）。入手先を案内したり尋ねたりせず、ない場合は VOCALOID6 だけで作業します。
 
@@ -160,7 +160,7 @@ Spanish on AI voices, `.vsqx`. TuneLab: pitch tuning, vibrato, expression/air/ch
 and Japanese on every voice. Chinese on AI voices works for some voices only: check the render.
 
 **Handoff (one-way).**
-1. Draft in VOCALOID6, then `export_tunelab(output="....tlp", path=...)`. Read `dropped` and `warnings` and tell the
+1. Draft in VOCALOID6, then `export_project(output="....tlp", path=...)`. Read `dropped` and `warnings` and tell the
    user what did not carry over. Never re-export over a `.tlp` that has been tuned: export later tracks with
    `tracks=[...]` to a new file and import them in TuneLab.
 2. With the user's OK, open the `.tlp` in TuneLab and edit it through TuneLab's own command line or MCP server
@@ -171,7 +171,7 @@ and Japanese on every voice. Chinese on AI voices works for some voices only: ch
 when the part's `Mode(PIT/PIT+/Snap)` is not 2. Voice ids differ per voice; read them with TuneLab's `source list`.
 If a part opens with no voice in TuneLab (an AI voice whose native language is not Japanese can get the wrong id),
 pick the voice again there.
-`self_check` needs VOCALOID6 running; in file-only work, check TuneLab's voices with its own `source list`.
+`vocaloid_status(check=true)` needs VOCALOID6 running; in file-only work, check TuneLab's voices with its own `source list`.
 
 **Checking.** Export a `.tlp` copy, render it with a headless TuneLab into a temporary folder, and analyse it with
 the song-analysis scripts (section 5b). Never render, export audio from or save the user's open TuneLab session

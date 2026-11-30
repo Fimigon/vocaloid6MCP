@@ -71,12 +71,13 @@ def validate_vsqx(path: str, version: int):
 
 
 async def file_tests(c: Client, tmp: str) -> dict:
-    print("[utilities]")
-    ok(await c("note_to_midi", note="C4") == 60, "C4 = 60")
+    print("[guide and lyrics]")
     ok((await c("usage_guide")).startswith("# VOCALOID6 vocals"), "usage_guide returns the skill text without front matter")
-    ok(await c("note_to_midi", note="Bb3") == 58 and await c("note_to_midi", note="A#3") == 58, "A#3 = Bb3 = 58")
-    ok(await c("midi_to_note", midi=61) == "C#4", "61 = C#4")
-    ok(await c("beats_to_ticks", beats=1.5) == 720, "1.5 beats = 720 ticks")
+    tools = (await c.s.list_tools()).tools
+    ok(all(t.annotations and t.annotations.title and t.annotations.openWorldHint is False for t in tools),
+       "every tool has annotations", [t.name for t in tools if not t.annotations])
+    ok(all("description" in v for t in tools for v in t.inputSchema["properties"].values()),
+       "every parameter is described")
     r = await c("split_lyrics", text="きゃりーぱみゅぱみゅ、ちゃっと")
     ok(r["lyrics"] == ["きゃ", "り", "-", "ぱ", "みゅ", "ぱ", "みゅ", "ちゃ", "っ", "と"], "Japanese mora split", r)
     r = await c("split_lyrics", text="Hel-lo, beau-ti-ful world!")
@@ -88,7 +89,7 @@ async def file_tests(c: Client, tmp: str) -> dict:
     ok(r["lyrics"] == ["我", "爱", "你"] and r["language"] == "zh", "Chinese split", r)
     r = await c("split_lyrics", text="사랑해")
     ok(r["lyrics"] == ["사", "랑", "해"] and r["language"] == "ko", "Korean split", r)
-    err = await c.error("note_to_midi", note="H9")
+    err = await c.error("set_tempo")
     ok("/" in err and any("぀" <= ch <= "ヿ" for ch in err), "error message is bilingual", err)
 
     print("[voicebanks]")
@@ -101,8 +102,8 @@ async def file_tests(c: Client, tmp: str) -> dict:
     english = next((b for b in banks if b["kind"] == "classic" and "en" in b["languages"]), None)
     ok(all(b["track_type"] == ("VOCALOID:AI" if b["kind"] == "ai" else "VOCALOID") for b in banks), "track types per kind")
     ok(all(b["era"] in (3, 4, 5, 6) for b in banks), "eras are VOCALOID3-6")
-    one = await c("get_voicebank", voice=banks[0]["comp_id"])
-    ok(one["name"] == banks[0]["name"], "get_voicebank by comp ID")
+    one = await c("list_voicebanks", voice=banks[0]["comp_id"])
+    ok(len(one) == 1 and one[0]["name"] == banks[0]["name"], "list_voicebanks(voice=...) by comp ID", one)
     styles = await c("list_styles")
     ok(isinstance(styles, list), f"list_styles ({len(styles)} presets)")
 
@@ -117,8 +118,9 @@ async def file_tests(c: Client, tmp: str) -> dict:
     with open(keep, "w") as f:
         f.write("keep")
     await c.error("new_project", path=keep, overwrite=True)
-    await c.error("export_midi", output=keep)
-    await c.error("export_vsqx", output=keep, path=path, overwrite=True)
+    await c.error("export_project", output=keep, path=path, overwrite=True)
+    err = await c.error("export_project", output=os.path.join(tmp, "x.mid"), path=path)
+    ok("open_project" in err, "MIDI export asks for the open project", err)
     ok(open(keep).read() == "keep", "tools never delete or overwrite a file of another type")
     tracks = {}
     if ai:
@@ -206,8 +208,14 @@ async def file_tests(c: Client, tmp: str) -> dict:
     ok("0..127" in err, "curve range is checked", err)
     err = await c.error("set_curve", track=t, part=0, curve="wobble", points=[[0, 1]], path=path)
     ok("dynamics" in err, "unknown curve lists the valid ones", err)
-    r = await c("clear_curve", track=t, part=0, curve="PIT", path=path)
-    ok(r["result"]["removed"] == 2, "clear_curve", r)
+    r = await c("set_curve", track=t, part=0, curve="PIT", clear=True, path=path)
+    ok(r["result"] == {"removed": 2}, "set_curve clear=true only clears", r)
+    await c("set_curve", track=t, part=0, curve="PIT", points=[[0, 10], [480, 20]], path=path)
+    r = await c("set_curve", track=t, part=0, curve="PIT", clear=True, start=400, points=[[960, 30]], path=path)
+    ok(r["result"] == {"removed": 1, "points": 1}, "set_curve clears a range then writes", r)
+    cv = await c("get_curve", track=t, part=0, curve="PIT", path=path)
+    ok(cv["points"] == [[0, 10], [960, 30]], "range clear kept the earlier point", cv)
+    await c("set_curve", track=t, part=0, curve="PIT", clear=True, path=path)
     if "ai" in tracks:
         await c("set_curve", track=t, part=0, curve="expression", points=[[0, 80]], path=path)
         cv = await c("get_curve", track=t, part=0, curve="EXP", path=path)
@@ -222,11 +230,22 @@ async def file_tests(c: Client, tmp: str) -> dict:
     proj = await c("get_project", path=path)
     ok(proj["tempo"][-1] == {"position": 7680, "bpm": 96.0}, "tempo change", proj["tempo"])
     ok(proj["time_signatures"][-1] == {"bar": 4, "numer": 3, "denom": 4}, "time signature change")
+    await c("set_tempo", bpm=140, position=960, path=path)
+    await c("set_tempo", position=960, remove=True, path=path)
+    await c("set_time_signature", numer=5, denom=8, bar=2, path=path)
+    await c("set_time_signature", bar=2, remove=True, path=path)
+    proj2 = await c("get_project", path=path)
+    ok(proj2["tempo"] == proj["tempo"] and proj2["time_signatures"] == proj["time_signatures"], "tempo and time signature removal", proj2)
+    ok("bar 0" in await c.error("set_time_signature", bar=0, remove=True, path=path), "bar 0 time signature stays")
     r = await c("add_part", track=t, position=7680, duration=1440, path=path)
     ok(r["result"]["part"] == 1, "add_part on the track's singer")
     await c("add_melody", track=t, part=1, melody="E4:1 D4:1 C4:1 C4:1", lyrics="あいうえ", path=path)
-    r = await c("fit_part", track=t, part=1, path=path)
-    ok(r["result"] == {"position": 7680, "duration": 2880}, "fit_part follows the 3/4 bars", r)
+    r = await c("edit_part", track=t, part=1, fit=True, path=path)
+    ok(r["result"]["position"] == 7680 and r["result"]["duration"] == 2880, "edit_part fit=true follows the 3/4 bars", r)
+    r = await c("add_part", track=t, position=15360, path=path)
+    await c("edit_part", track=t, part=r["result"]["part"], remove=True, path=path)
+    ok(len((await c("get_project", path=path))["tracks"][t]["parts"]) == 2, "edit_part remove=true")
+    ok("remove" in await c.error("edit_part", track=t, part=1, remove=True, position=0, path=path), "remove takes no other changes")
     await c("edit_track", track=t, name="Lead", pan=-20, path=path)
     proj = await c("get_project", path=path)
     ok(proj["tracks"][t]["name"] == "Lead", "edit_track renames")
@@ -246,9 +265,9 @@ async def file_tests(c: Client, tmp: str) -> dict:
     if "classic" in tracks or "english" in tracks:
         for ver in (3, 4):
             out = os.path.join(tmp, f"test_v{ver}.vsqx")
-            r = await c("export_vsqx", output=out, version=ver, path=path)
-            ok(os.path.getsize(out) > 500, f"export_vsqx v{ver}")
-            ok("overwrite" in await c.error("export_vsqx", output=out, version=ver, path=path), "export_vsqx refuses to overwrite")
+            r = await c("export_project", output=out, version=ver, path=path)
+            ok(os.path.getsize(out) > 500, f"export_project .vsqx v{ver}")
+            ok("overwrite" in await c.error("export_project", output=out, version=ver, path=path), "export_project refuses to overwrite")
             ok(any("skipped" in w for w in r["warnings"]) == ("ai" in tracks), f"v{ver}: AI tracks are skipped with a warning", r)
             check = validate_vsqx(out, ver)
             if check is None:
@@ -260,21 +279,21 @@ async def file_tests(c: Client, tmp: str) -> dict:
 
     print("[tunelab]")
     out = os.path.join(tmp, "test.tlp")
-    r = await c("export_tunelab", output=out, path=path)
+    r = await c("export_project", output=out, path=path)
     with open(out, encoding="utf-8") as f:
         doc = json.load(f)
     proj = await c("get_project", path=path)
     midi_notes = sum(p["note_count"] for t in proj["tracks"] if t["type"] != "audio" for p in t["parts"])
-    ok(doc["version"] == 1 and r["notes"] == midi_notes, "export_tunelab writes every note", r)
+    ok(doc["version"] == 1 and r["notes"] == midi_notes, "export_project .tlp writes every note", r)
     ok(sum(len(p["notes"]) for t in doc["tracks"] for p in t["parts"]) == midi_notes, ".tlp holds every note")
-    ok("overwrite" in await c.error("export_tunelab", output=out, path=path), "export_tunelab refuses to overwrite")
-    r = await c("export_tunelab", output=out, path=path, overwrite=True)
-    ok(r["notes"] == midi_notes, "export_tunelab overwrite=true replaces the file")
+    ok("overwrite" in await c.error("export_project", output=out, path=path), "export_project .tlp refuses to overwrite")
+    r = await c("export_project", output=out, path=path, overwrite=True)
+    ok(r["notes"] == midi_notes, "export_project overwrite=true replaces the file")
     with open(path, "rb") as f:
         before = f.read()
-    err = await c.error("export_tunelab", output=path, path=path, overwrite=True)
+    err = await c.error("export_project", output=path, path=path, overwrite=True)
     with open(path, "rb") as f:
-        ok(".tlp" in err and f.read() == before, "export_tunelab never writes a non-.tlp file (project untouched)", err)
+        ok(".tlp" in err and f.read() == before, "export_project never writes a .vpr (project untouched)", err)
     st = await c("vocaloid_status")
     ok(set(st.get("tunelab", {})) == {"installed", "cli"} and "running" in st, "vocaloid_status reports TuneLab", st)
     sys.path.insert(0, os.path.join(ROOT, "src"))
@@ -313,14 +332,14 @@ async def live_tests(c: Client, tmp: str, ctx: dict):
     print("[live: app]")
     st = await c("vocaloid_status")
     if not st["running"]:
-        st = await c("launch_vocaloid")
+        st = await c("open_project")
     ok(st["running"], "VOCALOID6 is running", st)
     path = ctx["path"]
     r = await c("open_project", path=path)  # force=false: stops here if VOCALOID6 has unsaved changes
     ok(r["opened"].lower() == path.lower(), "open_project", r)
-    chk = await c("self_check")
-    ok(chk["ok"], "self_check: every selector matches this VOCALOID6", chk)
-    ok("installed" in chk.get("tunelab", {}), "self_check reports TuneLab", chk.get("tunelab"))
+    chk = (await c("vocaloid_status", check=True))["check"]
+    ok(chk["ok"], "vocaloid_status check: every selector matches this VOCALOID6", chk)
+    ok("installed" in chk.get("tunelab", {}), "vocaloid_status check reports TuneLab", chk.get("tunelab"))
 
     print("[live: VOCALOID6 fills in phonemes]")
     proj = await c("get_project")
@@ -360,18 +379,18 @@ async def live_tests(c: Client, tmp: str, ctx: dict):
     ok(len(notes) == before + 1 and notes[-1]["phoneme"], "live note added and pronounced", notes[-1])
     await c("undo")
     ok(len(await c("list_notes", track=t, part=0)) == before, "undo")
-    await c("redo")
+    await c("undo", redo=True)
     ok(len(await c("list_notes", track=t, part=0)) == before + 1, "redo")
     await c("undo")
 
     print("[live: transport & export]")
-    await c("play")
+    await c("playback", action="play")
     await asyncio.sleep(1.5)
-    await c("stop")
-    ok(True, "play / stop")
+    await c("playback", action="stop")
+    ok(True, "playback play / stop")
     mid = os.path.join(tmp, "export.mid")
-    r = await c("export_midi", output=mid)
-    ok(r["bytes"] > 50, "export_midi", r)
+    r = await c("export_project", output=mid)
+    ok(r["bytes"] > 50, "export_project .mid", r)
     wav = os.path.join(tmp, "export.wav")
     r = await c("export_wav", output=wav)
     ok(r["bytes"] > 10000, f"export_wav ({r['seconds']} s)", r)
@@ -410,6 +429,10 @@ def unit_tests():
     vpr.restore_tracks(seq, saved)
     ok([(t["isMuted"], t["isSoloMode"]) for t in seq["tracks"]] == [(False, True), (True, False), (False, False)],
        "restore_tracks puts mute/solo back", seq)
+    print("[pitch names]")
+    from vocaloid6_mcp import music
+    ok(music.to_midi("C4") == 60 and music.to_midi("Bb3") == music.to_midi("A#3") == 58, "C4 = 60, A#3 = Bb3 = 58")
+    ok(music.to_name(61) == "C#4", "61 = C#4")
     print("[guide and prompt helpers]")
     from vocaloid6_mcp.server import FRONT_MATTER
     from vocaloid6_mcp.ui import _asks_about

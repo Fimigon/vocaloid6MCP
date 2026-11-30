@@ -145,6 +145,12 @@ def set_time_signature(seq: dict, bar: int, numer: int, denom: int) -> None:
     seq["masterTrack"]["timeSig"]["events"] = sorted(events, key=lambda e: e["bar"])
 
 
+def remove_time_signature(seq: dict, bar: int) -> None:
+    if int(bar) == 0:
+        raise VocaloidError("The time signature at bar 0 cannot be removed", "小節 0 の拍子は削除できません")
+    seq["masterTrack"]["timeSig"]["events"] = [e for e in _timesigs(seq) if e["bar"] != int(bar)]
+
+
 def bar_to_tick(seq: dict, bar: int) -> int:
     """Tick where 0-based bar starts, following time signature changes."""
     sigs = sorted(_timesigs(seq) or [{"bar": 0, "numer": 4, "denom": 4}], key=lambda e: e["bar"])
@@ -410,7 +416,7 @@ def add_part(seq: dict, track: int, position: int, duration: int = 1920, name: s
 
 
 def edit_part(seq: dict, track: int, part: int, position: int | None = None, duration: int | None = None,
-              name: str | None = None) -> dict:
+              name: str | None = None, fit: bool = False) -> dict:
     p = _part(seq, track, part)
     if position is not None:
         p["pos"] = max(0, int(position))
@@ -420,6 +426,10 @@ def edit_part(seq: dict, track: int, part: int, position: int | None = None, dur
         p["duration"] = int(duration)
     if name is not None:
         p["name"] = name
+    if fit:  # end on the first bar line at or after the last note
+        end = p["pos"] + max((n["pos"] + n["duration"] for n in p.get("notes", [])), default=0)
+        bar = max(tick_to_bar(seq, end, ceil=True), tick_to_bar(seq, p["pos"]) + 1)
+        p["duration"] = bar_to_tick(seq, bar) - p["pos"]
     _track(seq, track)["parts"].sort(key=lambda x: x.get("pos", 0))
     return p
 
@@ -427,15 +437,6 @@ def edit_part(seq: dict, track: int, part: int, position: int | None = None, dur
 def remove_part(seq: dict, track: int, part: int) -> None:
     _part(seq, track, part)
     del _track(seq, track)["parts"][int(part)]
-
-
-def fit_part(seq: dict, track: int, part: int) -> dict:
-    """Grow or shrink a part so it ends on the first bar line at or after its last note."""
-    p = _part(seq, track, part)
-    end = p["pos"] + max((n["pos"] + n["duration"] for n in p.get("notes", [])), default=0)
-    bar = max(tick_to_bar(seq, end, ceil=True), tick_to_bar(seq, p["pos"]) + 1)
-    p["duration"] = bar_to_tick(seq, bar) - p["pos"]
-    return {"position": p["pos"], "duration": p["duration"]}
 
 
 def _grow(seq: dict, p: dict) -> None:

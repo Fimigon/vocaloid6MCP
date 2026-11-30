@@ -370,7 +370,7 @@ def test_stderr_kept_out_of_json():
 def test_probe_default_timeout_is_short():
     import inspect
     from vocaloid6_mcp import tunelab
-    ok(inspect.signature(tunelab.engines).parameters["timeout"].default <= 30, "self_check probe fits a 60 s client timeout")
+    ok(inspect.signature(tunelab.engines).parameters["timeout"].default <= 30, "vocaloid_status check probe fits a 60 s client timeout")
 
 
 if __name__ == "__main__":

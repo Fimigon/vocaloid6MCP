@@ -11,7 +11,7 @@ WAV/MIDI export.
 |---|---|
 | Project tools (`.vpr`) | Read and edit VOCALOID5/6 projects directly. Every edit tool takes an optional `path`: with it the file is edited (VOCALOID6 may be closed); without it the project open in VOCALOID6 is edited live. |
 | Live tools (UI Automation) | Open, save, reload, play, stop, export WAV/MIDI, import MIDI in the running editor through the Windows accessibility API. |
-| `export_vsqx` | Writes `.vsqx` for the VOCALOID3 (vsq3) and VOCALOID4 (vsq4) editors, checked against the schemas Yamaha ships. |
+| `export_project` | Writes `.mid`, `.vsqx` and TuneLab `.tlp`. `.vsqx` is for the VOCALOID3 (vsq3) and VOCALOID4 (vsq4) editors, checked against the schemas Yamaha ships. |
 
 ## How it works (and why there is no plugin)
 
@@ -22,13 +22,13 @@ VOCALOID6 has no plugin system, and its licence forbids reverse engineering it, 
 - The live tools click VOCALOID6's menus and dialogs through **Windows UI Automation**, the same interface screen
   readers use. They never send keystrokes, so they cannot type into another window.
 - A **live edit** saves the project in VOCALOID6 (keeping anything you changed by hand), edits the `.vpr`, then
-  reloads it with *File > Revert*. Each call is one step of this server's own `undo` / `redo` (VOCALOID6's undo
+  reloads it with *File > Revert*. Each call is one step of this server's own `undo` (`redo=true` redoes; VOCALOID6's undo
   history restarts after a reload). Expect a few seconds per live edit.
 - **Pronunciation is VOCALOID6's own**: new notes carry a placeholder phoneme and VOCALOID6 works out the real
   one from the lyric when it loads the project. Pass `phoneme` only to override it (the note is then protected).
 
-Every selector the live tools use lives in one table (`SELECTORS` in `src/vocaloid6_mcp/ui.py`); `self_check`
-reports which still match after a VOCALOID6 update. The project tools do not depend on the UI at all.
+Every selector the live tools use lives in one table (`SELECTORS` in `src/vocaloid6_mcp/ui.py`);
+`vocaloid_status(check=true)` reports which still match after a VOCALOID6 update. The project tools do not depend on the UI at all.
 
 ## Requirements
 
@@ -163,9 +163,9 @@ not pass server instructions to the model; if the assistant skips steps, ask it 
 users can install the `skill` folder as a skill instead (e.g. `.claude/skills/vocaloid6/`). See
 [AGENTS.md](AGENTS.md) for agents and clients without skill support.
 
-The server has 45 tools. VS Code allows 128 tools per request and Cursor used to send only the first 40, so if a
-client warns about too many tools, turn off the ones you do not need (VS Code: the tools picker in Chat; Codex:
-`enabled_tools`; Gemini CLI: `includeTools`).
+The server has 29 tools, each with MCP annotations (read-only, destructive, idempotent) and a described parameter.
+If a client warns about too many tools, turn off the ones you do not need (VS Code: the tools picker in Chat;
+Codex: `enabled_tools`; Gemini CLI: `includeTools`).
 
 ### Song scripts (optional)
 
@@ -223,36 +223,37 @@ English pitfalls VOCALOID6 shows: a word of several syllables on one note (`hell
 |---|---|---|---|
 | VOCALOID6 | VOCALOID:AI banks (several languages each) | VOCALOID:AI | `.vpr` |
 | VOCALOID5 | V5 banks | VOCALOID | `.vpr` (the server writes file version 5.0.0) |
-| VOCALOID4 / 3 | V4 / V3 banks | VOCALOID | `.vpr`, or `.vsqx` via `export_vsqx` |
+| VOCALOID4 / 3 | V4 / V3 banks | VOCALOID | `.vpr`, or `.vsqx` via `export_project` |
 
 `list_voicebanks` reads the registry (`HKLM\SOFTWARE\VOCALOID3..6`). AI banks report their languages; for classic
 banks the language is guessed from the bank name (`language_source: "name"`).
 
 ### TuneLab (optional)
 
-`export_tunelab` copies a project to a [TuneLab](https://github.com/LiuYunPlayer/TuneLab) project (`.tlp`) for
+`export_project` with a `.tlp` output copies a project to a [TuneLab](https://github.com/LiuYunPlayer/TuneLab) project (`.tlp`) for
 tuning there: notes, lyrics, phonemes, voices, curves, styles and vibrato, with a report of anything left behind.
 TuneLab sings VOCALOID voices only with a VOCALOID6 voice extension for TuneLab, installed separately; none is
 publicly available, so you may need to source or make your own. Without one, nothing changes: every other tool
-works as before. `vocaloid_status` and `self_check` report what TuneLab has.
+works as before. `vocaloid_status` (with `check=true` for the voices) reports what TuneLab has.
 
 ### Tool groups
 
-- **App**: `vocaloid_status`, `launch_vocaloid`, `close_vocaloid`, `self_check`
-- **Project**: `new_project`, `open_project`, `save_project`, `reload_project`, `get_project`, `undo`, `redo`
-- **Tempo**: `set_tempo`, `remove_tempo`, `set_time_signature`
-- **Voicebanks**: `list_voicebanks`, `get_voicebank`, `list_styles`
-- **Tracks / parts**: `add_track`, `edit_track`, `remove_track`, `add_part`, `edit_part`, `remove_part`, `fit_part`
+- **App**: `vocaloid_status` (`check=true` verifies the menus the live tools use), `usage_guide`, `close_vocaloid`
+- **Project**: `new_project`, `open_project` (starts VOCALOID6 if needed; `reload=true` re-reads the open project
+  from disk), `save_project`, `get_project`, `undo` (`redo=true` redoes)
+- **Tempo**: `set_tempo`, `set_time_signature` (both take `remove=true`)
+- **Voicebanks**: `list_voicebanks` (`voice=...` looks one up), `list_styles`
+- **Tracks / parts**: `add_track`, `edit_track` (`remove=true` deletes), `add_part`, `edit_part` (`fit=true` ends it
+  on the bar after its last note, `remove=true` deletes)
 - **Notes / lyrics**: `list_notes`, `add_notes`, `edit_notes` (also manual vibrato, AI note settings and the
   Timing tool: `timing` = phoneme starts and sound end in ticks from the note start), `delete_notes`,
-  `assign_lyrics`, `add_melody` (e.g. `A4:1 A4:1 B4:2 r:1`)
-- **Curves**: `set_curve`, `get_curve`, `clear_curve` (AI tracks: dynamics, pitchBend, pitchBendSens,
+  `assign_lyrics`, `add_melody` (e.g. `A4:1 A4:1 B4:2 r:1`), `split_lyrics` (preview)
+- **Curves**: `set_curve` (`clear=true` removes points first), `get_curve` (AI tracks: dynamics, pitchBend, pitchBendSens,
   expression, air, character; classic tracks: dynamics, pitchBend, pitchBendSens, breathiness, brightness, clearness,
   portamento, growl, xSynth, character, air, exciter)
-- **Playback / export**: `play`, `stop`, `export_wav` (`tracks=[...]` renders stems: only those tracks, mute/solo
-  restored afterwards; `bit_depth=24` picks the mixdown bit depth), `export_midi`, `import_midi`, `export_vsqx`,
-  `export_tunelab`
-- **Utilities**: `note_to_midi`, `midi_to_note`, `beats_to_ticks`, `ticks_to_beats`, `split_lyrics`
+- **Playback / export**: `playback` (`play` / `stop`), `export_wav` (`tracks=[...]` renders stems: only those
+  tracks, mute/solo restored afterwards; `bit_depth=24` picks the mixdown bit depth), `export_project` (`.mid`,
+  `.vsqx`, `.tlp` by extension), `import_midi`
 
 ## Safety
 
@@ -266,7 +267,7 @@ works as before. `vocaloid_status` and `self_check` report what TuneLab has.
 
 ```bash
 uv pip install -e ".[kanji,test]"
-.venv\Scripts\python tests\e2e_test.py          # file, voicebank, VSQX and utility tools over stdio
+.venv\Scripts\python tests\e2e_test.py          # file, voicebank, lyric and export tools over stdio
 .venv\Scripts\python tests\e2e_test.py --live   # also drives the running VOCALOID6 (needs a voicebank)
 .venv\Scripts\python tests\schema_check.py      # every tool schema against strict client rules
 .venv\Scripts\python tests\tlp_test.py          # TuneLab export and detection (no TuneLab needed)
@@ -290,7 +291,7 @@ With `lxml` installed the VSQX output is validated against Yamaha's `vsq3.xsd` /
   found" box is closed automatically, other dialogs are reported). Leave the
   keyboard alone while a live tool runs, and especially during `tests/e2e_test.py --live`.
 - Live tools need VOCALOID6's window (not minimised to a dialog-blocked state); a VOCALOID6 update can move menus
-  (run `self_check`). The `.vpr` tools keep working regardless.
+  (run `vocaloid_status(check=true)`). The `.vpr` tools keep working regardless.
 - Only VOCALOID6 6.13 with VOCALOID4 and VOCALOID6 AI banks was tested. VOCALOID3 and VOCALOID5 banks are found by
   the same registry scan but were not available to test.
 - VOCALOID6 ignores the VSQX pre-measure, so a `.vsqx` it opens starts one bar later than in VOCALOID3/4.

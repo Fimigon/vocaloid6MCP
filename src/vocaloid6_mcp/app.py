@@ -36,7 +36,7 @@ def status() -> dict:
     if procs:
         info.update(ui.run(_window_info))
     if not procs:
-        info["hint"] = "VOCALOID6 is not running: call launch_vocaloid. / VOCALOID6 が起動していません。launch_vocaloid を呼んでください。"
+        info["hint"] = "VOCALOID6 is not running: call open_project (no path just starts it). / VOCALOID6 が起動していません。open_project を呼んでください（path なしで起動のみ）。"
     elif info.get("open_dialogs"):
         info["hint"] = ("A dialog is open in VOCALOID6; close it there before live edits. / "
                         "VOCALOID6 でダイアログが開いています。ライブ編集の前に閉じてください。")
