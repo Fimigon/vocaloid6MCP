@@ -78,6 +78,15 @@ async def file_tests(c: Client, tmp: str) -> dict:
        "every tool has annotations", [t.name for t in tools if not t.annotations])
     ok(all("description" in v for t in tools for v in t.inputSchema["properties"].values()),
        "every parameter is described")
+    hints = {t.name: t.annotations for t in tools}
+    ok(all(hints[n].destructiveHint for n in ("undo", "save_project", "import_midi")),
+       "undo, save_project and import_midi are marked destructive")
+    ok(not hints["vocaloid_status"].readOnlyHint, "vocaloid_status is not read-only (check=true opens menus)")
+    ok("force" in await c.error("open_project", reload=True), "open_project(reload=true) needs force=true")
+    for tool, kw in (("list_voicebanks", {"kind": "AI"}), ("playback", {"action": "pause"}),
+                     ("import_midi", {"midi_path": "x.mid", "track_type": "both"})):
+        err = await c.error(tool, **kw)
+        ok("must be one of" in err and "いずれか" in err, f"{tool} rejects a bad choice in both languages", err)
     r = await c("split_lyrics", text="きゃりーぱみゅぱみゅ、ちゃっと")
     ok(r["lyrics"] == ["きゃ", "り", "-", "ぱ", "みゅ", "ぱ", "みゅ", "ちゃ", "っ", "と"], "Japanese mora split", r)
     r = await c("split_lyrics", text="Hel-lo, beau-ti-ful world!")
@@ -237,6 +246,9 @@ async def file_tests(c: Client, tmp: str) -> dict:
     proj2 = await c("get_project", path=path)
     ok(proj2["tempo"] == proj["tempo"] and proj2["time_signatures"] == proj["time_signatures"], "tempo and time signature removal", proj2)
     ok("bar 0" in await c.error("set_time_signature", bar=0, remove=True, path=path), "bar 0 time signature stays")
+    ok("No time signature" in await c.error("set_time_signature", bar=3, remove=True, path=path),
+       "removing a missing time signature change is an error")
+    ok("No tempo" in await c.error("set_tempo", position=123, remove=True, path=path), "removing a missing tempo change is an error")
     r = await c("add_part", track=t, position=7680, duration=1440, path=path)
     ok(r["result"]["part"] == 1, "add_part on the track's singer")
     await c("add_melody", track=t, part=1, melody="E4:1 D4:1 C4:1 C4:1", lyrics="あいうえ", path=path)
@@ -246,6 +258,16 @@ async def file_tests(c: Client, tmp: str) -> dict:
     await c("edit_part", track=t, part=r["result"]["part"], remove=True, path=path)
     ok(len((await c("get_project", path=path))["tracks"][t]["parts"]) == 2, "edit_part remove=true")
     ok("remove" in await c.error("edit_part", track=t, part=1, remove=True, position=0, path=path), "remove takes no other changes")
+    ok("fit" in await c.error("edit_part", track=t, part=1, fit=True, duration=960, path=path), "fit=true takes no duration")
+    ok("clear" in await c.error("set_curve", track=t, part=1, curve="DYN", points=[[0, 64]], start=0, path=path),
+       "set_curve start/end need clear=true")
+    ok("voice" in await c.error("list_voicebanks", kind="ai", voice="x"), "list_voicebanks takes kind or voice")
+    ok(".tlp" in await c.error("export_project", output=os.path.join(tmp, "x.vsqx"), tracks=[0], path=path),
+       "export_project tracks only for .tlp")
+    ok(".vsqx" in await c.error("export_project", output=os.path.join(tmp, "x.tlp"), version=3, path=path),
+       "export_project version only for .vsqx")
+    ok(not os.path.exists(os.path.join(tmp, "x.vsqx")) and not os.path.exists(os.path.join(tmp, "x.tlp")),
+       "a refused export writes nothing")
     await c("edit_track", track=t, name="Lead", pan=-20, path=path)
     proj = await c("get_project", path=path)
     ok(proj["tracks"][t]["name"] == "Lead", "edit_track renames")
@@ -278,6 +300,10 @@ async def file_tests(c: Client, tmp: str) -> dict:
         print("  --  no classic voicebank: VSQX export skipped")
 
     print("[tunelab]")
+    out = os.path.join(tmp, "test.tlp")
+    out = os.path.join(tmp, "new folder", "test.tlp")
+    await c("export_project", output=out, path=path)
+    ok(os.path.isfile(out), "export_project creates the output folder")
     out = os.path.join(tmp, "test.tlp")
     r = await c("export_project", output=out, path=path)
     with open(out, encoding="utf-8") as f:

@@ -238,7 +238,7 @@ TuneLab の状態を報告します。
 ### ツール一覧
 
 - **アプリ**：`vocaloid_status`（`check=true` でライブ操作のメニューを確認）、`usage_guide`、`close_vocaloid`
-- **プロジェクト**：`new_project`、`open_project`（未起動なら起動、`reload=true` でディスクから読み直し）、`save_project`、
+- **プロジェクト**：`new_project`、`open_project`（未起動なら起動、`reload=true, force=true` でディスクから読み直し、VOCALOID6 の未保存の変更は破棄）、`save_project`、
   `get_project`、`undo`（`redo=true` でやり直し）
 - **テンポ**：`set_tempo`、`set_time_signature`（どちらも `remove=true` で削除）
 - **音源**：`list_voicebanks`（`voice=...` で1つ検索）、`list_styles`

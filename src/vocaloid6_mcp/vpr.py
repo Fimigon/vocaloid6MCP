@@ -129,7 +129,10 @@ def set_tempo(seq: dict, bpm: float, position: int = 0) -> None:
 def remove_tempo(seq: dict, position: int) -> None:
     if int(position) == 0:
         raise VocaloidError("The tempo at tick 0 cannot be removed", "ティック 0 のテンポは削除できません")
-    seq["masterTrack"]["tempo"]["events"] = [e for e in _tempo_events(seq) if e["pos"] != int(position)]
+    events = [e for e in _tempo_events(seq) if e["pos"] != int(position)]
+    if len(events) == len(_tempo_events(seq)):
+        raise VocaloidError(f"No tempo change at tick {position}", f"ティック {position} にテンポ変更はありません")
+    seq["masterTrack"]["tempo"]["events"] = events
 
 
 def _timesigs(seq):
@@ -148,7 +151,10 @@ def set_time_signature(seq: dict, bar: int, numer: int, denom: int) -> None:
 def remove_time_signature(seq: dict, bar: int) -> None:
     if int(bar) == 0:
         raise VocaloidError("The time signature at bar 0 cannot be removed", "小節 0 の拍子は削除できません")
-    seq["masterTrack"]["timeSig"]["events"] = [e for e in _timesigs(seq) if e["bar"] != int(bar)]
+    events = [e for e in _timesigs(seq) if e["bar"] != int(bar)]
+    if len(events) == len(_timesigs(seq)):
+        raise VocaloidError(f"No time signature change at bar {bar}", f"小節 {bar} に拍子の変更はありません")
+    seq["masterTrack"]["timeSig"]["events"] = events
 
 
 def bar_to_tick(seq: dict, bar: int) -> int:

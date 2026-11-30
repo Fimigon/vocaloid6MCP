@@ -4,7 +4,7 @@ import functools
 import json
 import os
 import re
-from typing import Annotated, Literal
+from typing import Annotated
 
 import pydantic_core
 from mcp.types import ToolAnnotations
@@ -31,7 +31,7 @@ Control VOCALOID6 and write VOCALOID3/4/5/6 projects, in English or Japanese.
    Chinese = one hanzi or pinyin syllable per note; Korean = one syllable per note. VOCALOID6 works out the phonemes itself when it loads the project, so
    phonemes read back as null until then. Give `phoneme` only to override the pronunciation (it gets protected).
 6. export_wav renders audio; export_project writes .mid, .vsqx (VOCALOID3/4 editors, classic tracks only) or .tlp
-   (TuneLab). VOCALOID2 is not supported. After path= edits to the open project, open_project(reload=true) first.
+   (TuneLab). VOCALOID2 is not supported. After path= edits to the open project, open_project(reload=true, force=true) first.
 7. Live tools bring VOCALOID6 to the front while they open its menus, so keys the user types then go to VOCALOID6.
    Before using live tools, ask the user not to type or click until you are done; prefer path= edits otherwise.
 8. Before a song task, call usage_guide once for the full workflow and quality rules (skip it if the vocaloid6 skill is loaded).
@@ -49,7 +49,7 @@ VOCALOID6 を操作し、VOCALOID3/4/5/6 のプロジェクトを英語・日本
    伸ばし音符を使うと "u:" になります（伸ばしは母音を phoneme に指定）。中国語は1音符1字（またはピンイン1音節）、韓国語は1音符1音節。発音記号は VOCALOID6 が
    読み込み時に自動で付けるため、それまでは null です。発音を変えたいときだけ `phoneme` を指定してください（保護されます）。
 6. export_wav は音声を書き出し、export_project は .mid・.vsqx（VOCALOID3/4 用、VOCALOID トラックのみ）・.tlp（TuneLab）を
-   書き出します。VOCALOID2 には対応していません。開いているプロジェクトを path= で編集した後は先に open_project(reload=true)。
+   書き出します。VOCALOID2 には対応していません。開いているプロジェクトを path= で編集した後は先に open_project(reload=true, force=true)。
 7. ライブ操作はメニューを開く間 VOCALOID6 を前面に出すため、そのときのユーザーの入力は VOCALOID6 に届きます。
    ライブ操作の前に、終わるまでキーボードやマウスに触れないようユーザーに伝えてください。難しければ path= で編集してください。
 8. 曲作りの前に usage_guide を一度呼び、手順と品質ルールの全文を読んでください（vocaloid6 スキルを読み込み済みなら不要）。
@@ -156,6 +156,13 @@ def _get(path: str | None, fn):
     return result
 
 
+def _choice(name: str, value: str | None, allowed: tuple[str, ...]) -> None:
+    """Bilingual error for a bad choice (a Literal type would fail in pydantic, in English only)."""
+    if value is not None and value not in allowed:
+        raise VocaloidError(f"{name} must be one of {', '.join(allowed)}, not {value!r}",
+                            f"{name} は {'・'.join(allowed)} のいずれかです（{value!r} は不可）")
+
+
 def _split(text: str, language: str) -> tuple[list[str], list[str], str]:
     tokens, warnings, lang = lyric_text.split_lyrics(text, language)
     if not tokens:
@@ -165,7 +172,7 @@ def _split(text: str, language: str) -> tuple[list[str], list[str], str]:
 
 # ======================= app =======================
 
-@_tool("VOCALOID6 status", read_only=True)
+@_tool("VOCALOID6 status", idempotent=True)
 def vocaloid_status(
     check: Annotated[bool, Field(description="Also check that every menu and button the live tools use exists in this "
                                  "VOCALOID6 version (opens its menus; needs a project open). / ライブ操作が使うメニューと"
@@ -173,10 +180,12 @@ def vocaloid_status(
 ) -> dict:
     """Report whether VOCALOID6 is running, which project and screen it shows, any open dialogs, whether TuneLab is
     installed, and a `hint` with the next step. Call this first. Use check=true after a VOCALOID6 update or when a
-    live tool says a menu or button was not found. Read-only. Returns {running, pids, exe, window, home_screen,
+    live tool says a menu or button was not found. Without check it only reads; check=true opens and closes
+    VOCALOID6's menus and brings it to the front, so the user must not type meanwhile. Returns {running, pids, exe, window, home_screen,
     project, open_dialogs, hint, tunelab} and, with check=true, check: {ok, found, missing, tunelab}.
     / VOCALOID6 が起動しているか、開いているプロジェクトと画面、ダイアログ、TuneLab の有無、次にすべきこと（hint）を
-    返します。最初に呼んでください。check=true でライブ操作が使うメニューとボタンも確認します（読み取りのみ）。"""
+    返します。最初に呼んでください。check=true でライブ操作が使うメニューとボタンも確認します（VOCALOID6 を前面に出してメニューを開くため、その間は
+    入力しないでください）。"""
     out = {**app.status(), "tunelab": tunelab.status()}
     if check:
         if not out["running"]:
@@ -230,15 +239,22 @@ def open_project(
 ) -> dict:
     """Open a .vpr or .vsqx in VOCALOID6, starting VOCALOID6 first when it is not running; without path it only starts
     VOCALOID6. reload=true instead re-reads the open project from disk: do this after editing that project's .vpr with
-    path= tools and before export_wav, or VOCALOID6 keeps the old version and may save over the edits. Refuses when
-    VOCALOID6 has unsaved changes unless force=true. Use new_project to create a file. Drives the VOCALOID6 window.
+    path= tools and before export_wav, or VOCALOID6 keeps the old version and may save over the edits. Opening refuses
+    when VOCALOID6 has unsaved changes unless force=true; reload always discards changes made in VOCALOID6 since its
+    last save, so it needs force=true (save_project first to keep them). Use new_project to create a file. Drives the
+    VOCALOID6 window.
     Returns {launched} (started), {opened} (path) or {reverted}, with any dialogs VOCALOID6 showed.
     / .vpr または .vsqx を VOCALOID6 で開きます（未起動なら起動。path なしは起動のみ）。reload=true は開いている
     プロジェクトを読み直します（path= で .vpr を編集した後や export_wav の前に）。未保存の変更があれば force=true で
-    ない限り中止します。"""
+    ない限り中止します。reload は VOCALOID6 で最後の保存以降の変更を必ず破棄するため force=true が必要です。"""
     if reload:
         if path:
             raise VocaloidError("Give path or reload=true, not both", "path と reload=true は同時に指定できません")
+        if not force:  # Revert always confirms and the server cannot see whether VOCALOID6 has unsaved edits
+            raise VocaloidError(
+                "reload=true discards any changes made in VOCALOID6 since its last save: call save_project first to keep "
+                "them, then pass force=true",
+                "reload=true は VOCALOID6 で最後の保存以降の変更を破棄します。残すなら先に save_project を呼び、force=true を指定してください")
         return ui.run(ui.revert)
     out = ui.run(ui.open_project, path, force) if path and app.processes() else app.launch(path)
     if path and path.lower().endswith(".vpr"):
@@ -293,7 +309,7 @@ def new_project(
     return out
 
 
-@_tool("Save project", idempotent=True)
+@_tool("Save project", destructive=True, idempotent=True)
 def save_project(
     path: Annotated[str | None, Field(description="Save As to this .vpr instead, e.g. C:/songs/take2.vpr. / 名前を付けて"
                                       "保存する .vpr")] = None,
@@ -322,7 +338,7 @@ def get_project(path: FilePath = None) -> dict:
     return {"path": p, **summary}
 
 
-@_tool("Undo or redo")
+@_tool("Undo or redo", destructive=True)
 def undo(
     redo: Annotated[bool, Field(description="Redo the last undone edit instead of undoing. / 取り消しではなくやり直す")] = False,
 ) -> dict:
@@ -378,7 +394,7 @@ def set_time_signature(
 
 @_tool("List voicebanks", read_only=True)
 def list_voicebanks(
-    kind: Annotated[Literal["ai", "classic"] | None, Field(description="Only ai (VOCALOID6 AI banks) or classic "
+    kind: Annotated[str | None, Field(description="Only ai (VOCALOID6 AI banks) or classic "
                                                            "(VOCALOID3/4/5 banks). / 種類で絞り込み")] = None,
     voice: Annotated[str | None, Field(description="Look up one bank by name or comp ID, as add_track matches it. / 名前"
                                        "または comp ID で1つ検索")] = None,
@@ -388,7 +404,10 @@ def list_voicebanks(
     voice=... returns just the bank that name or comp ID resolves to (an error if none). Use list_styles for style
     presets. Read-only; VOCALOID6 may be closed. Returns a list. / インストール済みの VOCALOID3〜6 音源の一覧（名前・
     comp_id・種類・世代・言語・トラック種別）。voice で1つを検索します（読み取りのみ）。"""
+    _choice("kind", kind, ("ai", "classic"))
     if voice:
+        if kind:
+            raise VocaloidError("Give kind or voice, not both", "kind と voice は同時に指定できません")
         return [voicebanks.find(voice)]
     return voicebanks.list_voicebanks(kind)
 
@@ -501,6 +520,8 @@ def edit_part(
         if any(v is not None for v in (position, duration, name)) or fit:
             raise VocaloidError("remove=true takes no other changes", "remove=true と他の変更は同時に指定できません")
         return _do(path, lambda s: vpr.remove_part(s, track, part))
+    if fit and duration is not None:
+        raise VocaloidError("Give duration or fit=true, not both", "duration と fit=true は同時に指定できません")
 
     def fn(s):
         p = vpr.edit_part(s, track, part, position, duration, name, fit)
@@ -676,6 +697,9 @@ def set_curve(
     DYN, PIT, PBS, EXP, BRE, BRI, CLE, POR, GWL, XSY, GEN/CHA, AIR, EXC). A lane the track type ignores is refused.
     Read with get_curve. Returns {result: {removed, points}}. / パートのカーブを書きます（points の最初と最後の間を
     置き換え）。clear=true で先に点を削除します（points なしなら削除のみ）。"""
+    if not clear and (start is not None or end is not None):
+        raise VocaloidError("start and end only apply with clear=true", "start と end は clear=true のときだけ使えます")
+
     def fn(s):
         out = {}
         if clear:
@@ -690,12 +714,13 @@ def set_curve(
 
 @_tool("Play or stop", idempotent=True)
 def playback(
-    action: Annotated[Literal["play", "stop"], Field(description="play starts playback, stop stops it. / play で再生、"
+    action: Annotated[str, Field(description="play starts playback, stop stops it. / play で再生、"
                                                      "stop で停止")],
 ) -> dict:
     """Start or stop playback of the project open in VOCALOID6, from its playhead, so the user can listen. Use
     export_wav to render audio to a file. Clicks VOCALOID6's transport buttons, bringing it to the front. Returns
     {playing}. / VOCALOID6 で再生を開始・停止します（試聴用。ファイルへの書き出しは export_wav）。"""
+    _choice("action", action, ("play", "stop"))
     return ui.run(ui.play if action == "play" else ui.stop)
 
 
@@ -711,10 +736,10 @@ def export_wav(
 ) -> dict:
     """Render the project open in VOCALOID6 to a WAV file (Audio Mixdown, main mix); long songs take a while.
     tracks=[...] renders only those tracks: the others are muted for the export, then mute and solo are restored. After
-    path= edits, call open_project(reload=true) first. Use export_project for MIDI, VSQX or TuneLab files, playback
+    path= edits, call open_project(reload=true, force=true) first. Use export_project for MIDI, VSQX or TuneLab files, playback
     to just listen. Drives the VOCALOID6 window. Returns {wav, bytes, seconds, bit_depth?, tracks?}.
     / 開いているプロジェクトを WAV に書き出します（時間がかかることがあります）。tracks=[...] でそのトラックだけ
-    （ステム）。path= で編集した後は先に open_project(reload=true)。"""
+    （ステム）。path= で編集した後は先に open_project(reload=true, force=true)。"""
     if tracks:
         return ui.run(live.export_tracks, output, tracks, bypass_effects, timeout_seconds, bit_depth,
                       timeout=timeout_seconds + 120)
@@ -744,19 +769,25 @@ def export_project(
         raise VocaloidError("Output must end in .mid, .vsqx or .tlp", "出力ファイルは .mid・.vsqx・.tlp のいずれかにしてください")
     if os.path.exists(output) and not overwrite:
         raise VocaloidError(f"{output} exists; pass overwrite=true to replace it", f"{output} は既に存在します。置き換えるなら overwrite=true")
+    if tracks is not None and ext != ".tlp":
+        raise VocaloidError("tracks only applies to .tlp", "tracks は .tlp のときだけ使えます")
+    if version != 4 and ext != ".vsqx":
+        raise VocaloidError("version only applies to .vsqx", "version は .vsqx のときだけ使えます")
     if ext in (".mid", ".midi"):
         if path:
             raise VocaloidError("MIDI export works on the project open in VOCALOID6: open it with open_project and omit path",
                                 "MIDI の書き出しは VOCALOID6 で開いているプロジェクトのみです。open_project で開き、path を省いてください")
+        os.makedirs(os.path.dirname(output), exist_ok=True)
         return ui.run(ui.export_midi, output)
     seq = vpr.load(path) if path else ui.run(live.read, lambda s: s)[0]
-    os.makedirs(os.path.dirname(output), exist_ok=True)
     if ext == ".vsqx":
         data, warnings = vsqx.export(seq, version)
+        os.makedirs(os.path.dirname(output), exist_ok=True)
         with open(output, "wb") as f:
             f.write(data)
         return {"vsqx": output, "version": version, "warnings": warnings}
     doc, dropped, warnings = tlp.convert(seq, tracks)
+    os.makedirs(os.path.dirname(output), exist_ok=True)
     with open(output, "w", encoding="utf-8") as f:
         json.dump(doc, f, ensure_ascii=False)
     parts = [p for t in doc["tracks"] for p in t["parts"]]
@@ -764,10 +795,10 @@ def export_project(
             "dropped": dropped, "warnings": warnings}
 
 
-@_tool("Import MIDI")
+@_tool("Import MIDI", destructive=True)
 def import_midi(
     midi_path: Annotated[str, Field(description="Standard MIDI file to import, e.g. C:/songs/melody.mid. / 読み込む MIDI")],
-    track_type: Annotated[Literal["ai", "classic"], Field(description="ai = VOCALOID:AI tracks, classic = VOCALOID tracks. "
+    track_type: Annotated[str, Field(description="ai = VOCALOID:AI tracks, classic = VOCALOID tracks. "
                                                           "/ 作るトラックの種類")] = "ai",
     import_tempo: Annotated[bool, Field(description="Also take the file's tempo. / テンポも読み込む")] = True,
 ) -> dict:
@@ -775,6 +806,7 @@ def import_midi(
     events become lyrics. Use add_melody or add_notes to write notes directly, export_project with .mid for the
     reverse. Drives the VOCALOID6 window. Returns {imported, dialogs}. Save afterwards with save_project.
     / MIDI ファイルを VOCALOID6 で開いているプロジェクトに新しいトラックとして読み込みます（歌詞イベントは歌詞に）。"""
+    _choice("track_type", track_type, ("ai", "classic"))
     return ui.run(ui.import_midi, midi_path, track_type, import_tempo)
 
 

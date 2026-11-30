@@ -239,8 +239,8 @@ works as before. `vocaloid_status` (with `check=true` for the voices) reports wh
 ### Tool groups
 
 - **App**: `vocaloid_status` (`check=true` verifies the menus the live tools use), `usage_guide`, `close_vocaloid`
-- **Project**: `new_project`, `open_project` (starts VOCALOID6 if needed; `reload=true` re-reads the open project
-  from disk), `save_project`, `get_project`, `undo` (`redo=true` redoes)
+- **Project**: `new_project`, `open_project` (starts VOCALOID6 if needed; `reload=true, force=true` re-reads the open
+  project from disk, discarding unsaved changes in VOCALOID6), `save_project`, `get_project`, `undo` (`redo=true` redoes)
 - **Tempo**: `set_tempo`, `set_time_signature` (both take `remove=true`)
 - **Voicebanks**: `list_voicebanks` (`voice=...` looks one up), `list_styles`
 - **Tracks / parts**: `add_track`, `edit_track` (`remove=true` deletes), `add_part`, `edit_part` (`fit=true` ends it

@@ -774,6 +774,7 @@ def self_check() -> dict:
     w = main_window()
     report: dict = {"home_screen": on_home_screen(w), "missing": [], "found": []}
     if report["home_screen"]:
+        report["ok"] = False  # nothing could be checked
         report["note"] = "Open a project to check the menus / メニューを確認するにはプロジェクトを開いてください"
         return report
     for top, items in SELECTORS["menu"].items():

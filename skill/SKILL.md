@@ -34,7 +34,8 @@ Never pass `force=true` unless the user agreed to lose unsaved work.
       "oo". Fix lyrics before any expression work.
    c. Expression (section 4), then listen (`export_wav`) and report.
 6. **Prefer file edits for big builds.** Building with `path=` is fast (no reload per call); open the file in
-   VOCALOID6 at the end, or call `open_project(reload=true)` if it is already open there. Use live edits (no `path`) for small
+   VOCALOID6 at the end, or call `open_project(reload=true, force=true)` if it is already open there (reload discards unsaved
+   changes in VOCALOID6: save it before the first `path=` edit to a project open there). Use live edits (no `path`) for small
    changes to what the user has open.
 
 ## 2. Lyrics rules / 歌詞
@@ -141,7 +142,7 @@ Setup once (a separate Python, not part of the MCP server):
 - A live edit failed halfway: `get_project`, then `undo` (this server keeps file snapshots of every live edit).
 - "Cannot tell where ... is saved": call `open_project(path)` once so the server learns the path.
 - Live tools say a menu or button is missing: run `vocaloid_status(check=true)` (a VOCALOID6 update may have renamed it) and fall
-  back to file edits with `path=` plus `open_project(reload=true)`.
+  back to file edits with `path=` plus `open_project(reload=true, force=true)`.
 - "voice banks replaced" in a result: VOCALOID6 swapped a singer it does not have; check `get_project` voices.
 
 ## 7. TuneLab (optional) / TuneLab（任意）
