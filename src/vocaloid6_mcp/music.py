@@ -42,10 +42,6 @@ def beats_to_ticks(beats: float) -> int:
     return round(beats * TICKS_PER_BEAT)
 
 
-def ticks_to_beats(ticks: int) -> float:
-    return ticks / TICKS_PER_BEAT
-
-
 def repeat_last(values, count: int, name: str) -> list:
     """Expand a scalar or list to count items, repeating the last value."""
     if not isinstance(values, (list, tuple)):

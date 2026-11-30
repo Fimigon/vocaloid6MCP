@@ -10,7 +10,7 @@ MCP クライアント（Claude、Cursor、VS Code、Codex、Gemini CLI など�
 |---|---|
 | プロジェクト系ツール（`.vpr`） | VOCALOID5/6 のプロジェクトを直接読み書きします。編集ツールは任意の `path` を取り、指定するとそのファイルを編集（VOCALOID6 は閉じたままで可）、省略すると VOCALOID6 で開いているプロジェクトをライブ編集します。 |
 | ライブツール（UI オートメーション） | Windows のアクセシビリティ API で、起動中のエディターの開く・保存・再読み込み・再生・停止・WAV/MIDI 書き出し・MIDI 読み込みを行います。 |
-| `export_vsqx` | VOCALOID3（vsq3）・VOCALOID4（vsq4）エディター用の `.vsqx` を書き出します。Yamaha 同梱のスキーマで検証済み。 |
+| `export_project` | `.mid`・`.vsqx`・TuneLab の `.tlp` を書き出します。`.vsqx` は VOCALOID3（vsq3）・VOCALOID4（vsq4）エディター用で、Yamaha 同梱のスキーマで検証済み。 |
 
 ## 仕組み（プラグインがない理由）
 
@@ -22,12 +22,12 @@ VOCALOID6 にはプラグインの仕組みがなく、ライセンスでリバ�
 - ライブツールはスクリーンリーダーと同じ **Windows UI オートメーション** で VOCALOID6 のメニューとダイアログを操作します。
   キー入力は送らないので、他のウィンドウに文字が入ることはありません。
 - **ライブ編集**は、VOCALOID6 でプロジェクトを保存（手作業の変更も保持）→ `.vpr` を編集 →「ファイル > 元に戻す（Revert）」で
-  再読み込み、の順に行います。1回の呼び出しが本サーバーの `undo` / `redo` の1単位です（再読み込み後は VOCALOID6 自身の
+  再読み込み、の順に行います。1回の呼び出しが本サーバーの `undo`（`redo=true` でやり直し）の1単位です（再読み込み後は VOCALOID6 自身の
   取り消し履歴はリセットされます）。1回に数秒かかります。
 - **発音は VOCALOID6 自身が決めます。** 新しい音符には仮の発音記号を入れ、VOCALOID6 が読み込み時に歌詞から正しい発音を
   付けます。発音を変えたいときだけ `phoneme` を指定してください（その音符は保護されます）。
 
-ライブツールが使う要素はすべて `src/vocaloid6_mcp/ui.py` の `SELECTORS` 表にあり、VOCALOID6 の更新後は `self_check` で
+ライブツールが使う要素はすべて `src/vocaloid6_mcp/ui.py` の `SELECTORS` 表にあり、VOCALOID6 の更新後は `vocaloid_status(check=true)` で
 一致しなくなった要素を確認できます。プロジェクト系ツールは UI に依存しません。
 
 ## 必要なもの
@@ -164,7 +164,7 @@ B の場合：`command = "uvx"` と `args = ["--from", "vocaloid6-mcp[kanji] @ g
 `skill` フォルダーをスキルとして入れることもできます（例 `.claude/skills/vocaloid6/`）。スキルに対応しない
 エージェントやクライアント向けの説明は [AGENTS.md](AGENTS.md) にあります。
 
-ツールは 45 個あります。VS Code は1回のリクエストで 128 個まで、Cursor は以前は最初の 40 個しか送らなかったので、
+ツールは 29 個で、すべてに MCP アノテーション（読み取り専用・破壊的・冪等）と引数の説明があります。
 ツールが多すぎると警告されたら使わないものをオフにします（VS Code：チャットのツール選択、Codex：`enabled_tools`、
 Gemini CLI：`includeTools`）。
 
@@ -222,31 +222,32 @@ AI アシスタントにこう頼めます。
 |---|---|---|---|
 | VOCALOID6 | VOCALOID:AI 音源（複数言語） | VOCALOID:AI | `.vpr` |
 | VOCALOID5 | V5 音源 | VOCALOID | `.vpr`（ファイルバージョン 5.0.0 で書き出し） |
-| VOCALOID4 / 3 | V4 / V3 音源 | VOCALOID | `.vpr`、または `export_vsqx` で `.vsqx` |
+| VOCALOID4 / 3 | V4 / V3 音源 | VOCALOID | `.vpr`、または `export_project` で `.vsqx` |
 
 `list_voicebanks` はレジストリ（`HKLM\SOFTWARE\VOCALOID3..6`）を読みます。AI 音源は対応言語を返し、旧世代の音源の言語は
 音源名から推定します（`language_source: "name"`）。
 
 ### TuneLab（任意）
 
-`export_tunelab` はプロジェクトを [TuneLab](https://github.com/LiuYunPlayer/TuneLab) のプロジェクト（`.tlp`）に書き出し、
+`export_project`（出力が `.tlp`）はプロジェクトを [TuneLab](https://github.com/LiuYunPlayer/TuneLab) のプロジェクト（`.tlp`）に書き出し、
 TuneLab で調声できるようにします（音符・歌詞・発音記号・歌手・カーブ・スタイル・ビブラート。持ち越せないものは一覧で
 報告）。TuneLab で VOCALOID の声を使うには別途 TuneLab 用の VOCALOID6 音声拡張が必要です。公開されている入手先はないため、
-自分で用意する必要があるかもしれません。なくても他のツールは今まで通り動きます。`vocaloid_status` と `self_check` が
+自分で用意する必要があるかもしれません。なくても他のツールは今まで通り動きます。`vocaloid_status`（音声は `check=true`）が
 TuneLab の状態を報告します。
 
 ### ツール一覧
 
-- **アプリ**：`vocaloid_status`、`launch_vocaloid`、`close_vocaloid`、`self_check`
-- **プロジェクト**：`new_project`、`open_project`、`save_project`、`reload_project`、`get_project`、`undo`、`redo`
-- **テンポ**：`set_tempo`、`remove_tempo`、`set_time_signature`
-- **音源**：`list_voicebanks`、`get_voicebank`、`list_styles`
-- **トラック・パート**：`add_track`、`edit_track`、`remove_track`、`add_part`、`edit_part`、`remove_part`、`fit_part`
-- **音符・歌詞**：`list_notes`、`add_notes`、`edit_notes`（手動ビブラート、AI 音符の設定、タイミングツール `timing` = 各音素の開始と音の終わり、音符の先頭からのティック）、`delete_notes`、`assign_lyrics`、`add_melody`（例 `A4:1 A4:1 B4:2 r:1`）
-- **カーブ**：`set_curve`、`get_curve`、`clear_curve`
-- **再生・書き出し**：`play`、`stop`、`export_wav`（`tracks=[...]` でそのトラックだけのステムを書き出し、ミュート・ソロは後で元に戻ります。`bit_depth=24` でビット深度を指定）、
-  `export_midi`、`import_midi`、`export_vsqx`、`export_tunelab`
-- **ユーティリティ**：`note_to_midi`、`midi_to_note`、`beats_to_ticks`、`ticks_to_beats`、`split_lyrics`
+- **アプリ**：`vocaloid_status`（`check=true` でライブ操作のメニューを確認）、`usage_guide`、`close_vocaloid`
+- **プロジェクト**：`new_project`、`open_project`（未起動なら起動、`reload=true, force=true` でディスクから読み直し、VOCALOID6 の未保存の変更は破棄）、`save_project`、
+  `get_project`、`undo`（`redo=true` でやり直し）
+- **テンポ**：`set_tempo`、`set_time_signature`（どちらも `remove=true` で削除）
+- **音源**：`list_voicebanks`（`voice=...` で1つ検索）、`list_styles`
+- **トラック・パート**：`add_track`、`edit_track`（`remove=true` で削除）、`add_part`、`edit_part`（`fit=true` で最後の
+  音符の次の小節線まで、`remove=true` で削除）
+- **音符・歌詞**：`list_notes`、`add_notes`、`edit_notes`（手動ビブラート、AI 音符の設定、タイミングツール `timing` = 各音素の開始と音の終わり、音符の先頭からのティック）、`delete_notes`、`assign_lyrics`、`add_melody`（例 `A4:1 A4:1 B4:2 r:1`）、`split_lyrics`（分割の確認）
+- **カーブ**：`set_curve`（`clear=true` で先に点を削除）、`get_curve`
+- **再生・書き出し**：`playback`（`play` / `stop`）、`export_wav`（`tracks=[...]` でそのトラックだけのステムを書き出し、ミュート・ソロは後で元に戻ります。`bit_depth=24` でビット深度を指定）、
+  `export_project`（拡張子で `.mid`・`.vsqx`・`.tlp`）、`import_midi`
 
 ## 安全性
 
@@ -282,7 +283,7 @@ TuneLab がインストールされていれば、`e2e_test.py` は書き出し�
   開いたダイアログが次の操作を妨げることがあります（残った「開く」「保存」ダイアログとその「ファイルが見つかりません」は自動で閉じ、
   それ以外のダイアログは報告します）。ライブツールの実行中、特に
   `tests/e2e_test.py --live` の間はキーボードに触れないでください。
-- ライブツールには VOCALOID6 のウィンドウが必要です。VOCALOID6 の更新でメニューが変わることがあります（`self_check` で確認）。
+- ライブツールには VOCALOID6 のウィンドウが必要です。VOCALOID6 の更新でメニューが変わることがあります（`vocaloid_status(check=true)` で確認）。
   `.vpr` のツールは影響を受けません。
 - 確認したのは VOCALOID6 6.13 と VOCALOID4・VOCALOID6 AI 音源のみです。VOCALOID3・5 の音源も同じレジストリ走査で
   見つかりますが、手元になかったため未確認です。
