@@ -158,6 +158,15 @@ async def file_tests(c: Client, tmp: str) -> dict:
     ok(r["result"]["lyrics"] == ["さ", "く", "ら", "-"], "add_melody splits lyrics", r)
     notes = await c("list_notes", track=t, part=0, path=path)
     ok([n["note"] for n in notes] == ["C4", "D4", "E4", "G4"], "melody pitches", notes)
+    if styles:  # raw preset values in audioEffects made VOCALOID6 render silence; a .vpr holds them as 0..1
+        styled = os.path.join(tmp, "styled.vpr")
+        shutil.copy(path, styled)
+        r = await c("edit_part", track=t, part=0, style=styles[0]["name"], path=styled)
+        import zipfile
+        part = json.loads(zipfile.ZipFile(styled).read("Project/sequence.json"))["tracks"][t]["parts"][0]
+        vals = [p["value"] for fx in part.get("audioEffects", []) for p in fx["parameters"]]
+        ok(r["result"]["style"] == styles[0]["name"] and "warning" not in r["result"]
+           and all(0 <= v <= 1 for v in vals), "edit_part(style=...) writes normalised audio effects", vals)
     ok([n["position"] for n in notes] == [0, 480, 960, 2400], "rest leaves a gap", notes)
     ok(all(n["phoneme"] is None for n in notes[:3]), "phonemes wait for VOCALOID6", notes)
     proj = await c("get_project", path=path)

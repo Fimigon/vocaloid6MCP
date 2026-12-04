@@ -440,25 +440,35 @@ def edit_part(seq: dict, track: int, part: int, position: int | None = None, dur
     return p
 
 
+_STYLE_FX = os.path.join(os.path.dirname(__file__), "style_effects.json")
+
+
 def apply_style(seq: dict, track: int, part: int, style: dict) -> dict:
     """Apply a .vsstyle preset to a part, as the Part Inspector's style menu does: the part takes the style's
-    name and every MIDI effect (VoiceColor, SingingSkill, RobotVoice, Breath, DefaultLyric) and audio effect
-    in it. Effects the part has that the style does not mention are left alone."""
+    name, every MIDI effect in it (VoiceColor, SingingSkill, RobotVoice, Breath, DefaultLyric) and its audio
+    effects. MIDI effects the style does not mention are left alone.
+
+    Audio effects come from style_effects.json (scripts/harvest_style_effects.py), which holds what VOCALOID6
+    itself writes for each shipped preset: a .vpr stores them normalised to 0..1, the preset in UI units, and
+    raw preset values make the part render silent. A preset not in that table keeps the part's audio effects."""
     p = _part(seq, track, part)
-    for key, src in (("midiEffects", style.get("midiEffect") or {}), ("audioEffects", style.get("audioEffect") or {})):
-        effects = p.setdefault(key, [])
-        by_id = {fx.get("id"): fx for fx in effects}
-        for fx_id, body in src.items():
-            params = dict((body or {}).get("parameter") or {})
-            bypass = bool(params.pop("Bypass", 0))
-            fx = by_id.get(fx_id)
-            if fx is None:
-                fx = {"id": fx_id, "isFolded": False}
-                effects.append(fx)
-            fx["isBypassed"] = bypass
-            fx["parameters"] = [{"name": k, "value": v} for k, v in params.items()]
+    effects = p.setdefault("midiEffects", [])
+    by_id = {fx.get("id"): fx for fx in effects}
+    for fx_id, body in (style.get("midiEffect") or {}).items():
+        params = dict((body or {}).get("parameter") or {})
+        bypass = bool(params.pop("Bypass", 0))
+        fx = by_id.get(fx_id)
+        if fx is None:
+            fx = {"id": fx_id, "isFolded": False}
+            effects.append(fx)
+        fx["isBypassed"] = bypass
+        fx["parameters"] = [{"name": k, "value": v} for k, v in params.items()]
+    with open(_STYLE_FX, encoding="utf-8") as f:
+        known = json.load(f).get(style.get("id"))
+    if known:
+        p["audioEffects"] = copy.deepcopy(known["audioEffects"])
     p["styleName"] = style.get("name")
-    return p
+    return {"part": p, "audio_effects": bool(known)}
 
 
 def remove_part(seq: dict, track: int, part: int) -> None:

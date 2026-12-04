@@ -530,9 +530,12 @@ def edit_part(
 
     def fn(s):
         p = vpr.edit_part(s, track, part, position, duration, name, fit)
-        if preset:
-            vpr.apply_style(s, track, part, preset)
-        return {"name": p["name"], "position": p["pos"], "duration": p["duration"], "style": p.get("styleName")}
+        out = {}
+        if preset and not vpr.apply_style(s, track, part, preset)["audio_effects"]:
+            out["warning"] = ("This style's audio effects are unknown, so the part keeps its own; apply it in the "
+                              "Part Inspector for those. / このスタイルのオーディオエフェクトは不明なため、パートの"
+                              "エフェクトはそのままです。必要ならパートインスペクターで適用してください。")
+        return {"name": p["name"], "position": p["pos"], "duration": p["duration"], "style": p.get("styleName"), **out}
     return _do(path, fn)
 
 
