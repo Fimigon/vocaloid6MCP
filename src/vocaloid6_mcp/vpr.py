@@ -440,6 +440,27 @@ def edit_part(seq: dict, track: int, part: int, position: int | None = None, dur
     return p
 
 
+def apply_style(seq: dict, track: int, part: int, style: dict) -> dict:
+    """Apply a .vsstyle preset to a part, as the Part Inspector's style menu does: the part takes the style's
+    name and every MIDI effect (VoiceColor, SingingSkill, RobotVoice, Breath, DefaultLyric) and audio effect
+    in it. Effects the part has that the style does not mention are left alone."""
+    p = _part(seq, track, part)
+    for key, src in (("midiEffects", style.get("midiEffect") or {}), ("audioEffects", style.get("audioEffect") or {})):
+        effects = p.setdefault(key, [])
+        by_id = {fx.get("id"): fx for fx in effects}
+        for fx_id, body in src.items():
+            params = dict((body or {}).get("parameter") or {})
+            bypass = bool(params.pop("Bypass", 0))
+            fx = by_id.get(fx_id)
+            if fx is None:
+                fx = {"id": fx_id, "isFolded": False}
+                effects.append(fx)
+            fx["isBypassed"] = bypass
+            fx["parameters"] = [{"name": k, "value": v} for k, v in params.items()]
+    p["styleName"] = style.get("name")
+    return p
+
+
 def remove_part(seq: dict, track: int, part: int) -> None:
     _part(seq, track, part)
     del _track(seq, track)["parts"][int(part)]

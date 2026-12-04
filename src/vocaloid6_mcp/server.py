@@ -417,10 +417,10 @@ def list_styles(
     filter: Annotated[str | None, Field(description="Keep presets whose name contains this text, e.g. Soft. / 名前に"
                                         "含まれる文字で絞り込み")] = None,
 ) -> list[dict]:
-    """List VOCALOID6 style presets (shipped and user-made) with id, name, vendor and tags. These tools cannot apply a
-    style: the user applies it in VOCALOID6's part inspector; get_project shows each part's current style. Use
-    list_voicebanks for singers. Read-only. Returns a list. / VOCALOID6 のスタイルプリセット一覧。適用は VOCALOID6 の
-    パートのインスペクターで行います（読み取りのみ）。"""
+    """List VOCALOID6 style presets (shipped and user-made) with id, name, vendor and tags. Apply one with
+    edit_part(style=...); get_project shows each part's current style. Use
+    list_voicebanks for singers. Read-only. Returns a list. / VOCALOID6 のスタイルプリセット一覧。適用は
+    edit_part(style=...) で行います（読み取りのみ）。"""
     return voicebanks.list_styles(filter)
 
 
@@ -509,23 +509,30 @@ def edit_part(
     fit: Annotated[bool, Field(description="Then make it end on the first bar line after its last note. / 最後の音符の次の"
                                "小節線までに合わせる")] = False,
     remove: Annotated[bool, Field(description="Delete the part and its notes instead; no other fields. / パートを削除")] = False,
+    style: Annotated[str | None, Field(description="Apply a style preset by name or id from list_styles: its voice "
+                                       "color, singing skill, robot voice, breath and audio effects. / スタイル"
+                                       "プリセットを適用")] = None,
     path: FilePath = None,
 ) -> dict:
-    """Move, resize or rename a part. fit=true sets its length so it ends on the first bar line after its last note,
+    """Move, resize, rename or restyle a part. fit=true sets its length so it ends on the first bar line after its last note,
     following time signature changes (tidy up after adding notes). remove=true deletes the part and its notes instead
     (later part indexes shift down). Use add_part for a new part. Returns {result: {name, position, duration}}, or
     {result: null} after remove. / パートの移動・長さ変更・名前変更。fit=true で最後の音符の次の小節線までに合わせ、
     remove=true でパートを削除します。"""
     if remove:
-        if any(v is not None for v in (position, duration, name)) or fit:
+        if any(v is not None for v in (position, duration, name, style)) or fit:
             raise VocaloidError("remove=true takes no other changes", "remove=true と他の変更は同時に指定できません")
         return _do(path, lambda s: vpr.remove_part(s, track, part))
     if fit and duration is not None:
         raise VocaloidError("Give duration or fit=true, not both", "duration と fit=true は同時に指定できません")
 
+    preset = voicebanks.load_style(style) if style else None
+
     def fn(s):
         p = vpr.edit_part(s, track, part, position, duration, name, fit)
-        return {"name": p["name"], "position": p["pos"], "duration": p["duration"]}
+        if preset:
+            vpr.apply_style(s, track, part, preset)
+        return {"name": p["name"], "position": p["pos"], "duration": p["duration"], "style": p.get("styleName")}
     return _do(path, fn)
 
 

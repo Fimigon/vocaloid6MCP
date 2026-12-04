@@ -156,6 +156,23 @@ def default_voice(kind: str) -> dict | None:
     return next((b for b in banks if b["comp_id"] == cid), banks[0] if banks else None)
 
 
+def load_style(key: str) -> dict:
+    """The full .vsstyle preset whose id or name (case-insensitive) matches key."""
+    want = key.strip().lower()
+    for d in STYLE_DIRS:
+        for path in glob.glob(os.path.join(d, "**", "*.vsstyle"), recursive=True):
+            try:
+                with open(path, encoding="utf-8-sig") as f:
+                    data = json.load(f)
+            except (OSError, ValueError):
+                continue
+            if want in ((data.get("id") or "").lower(), (data.get("name") or "").lower()):
+                return data
+    from .errors import VocaloidError
+    raise VocaloidError(f"No style preset named or with id '{key}'; see list_styles",
+                        f"スタイル '{key}' が見つかりません。list_styles で確認してください")
+
+
 def list_styles(voice: str | None = None) -> list[dict]:
     """VOCALOID6 style presets (shipped and user-made)."""
     out = []
